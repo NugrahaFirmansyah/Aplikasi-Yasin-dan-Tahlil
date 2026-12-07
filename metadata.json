@@ -1,0 +1,6 @@
+{
+  "name": "Yasin Tahlil",
+  "description": "Aplikasi bacaan Surah Yasin lengkap 83 ayat, Tahlil, Doa Arwah, dan Tasbih Digital yang mudah dibaca kapan saja dan di mana saja.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
