@@ -3,6 +3,10 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.audio.AudioPlaybackState
+import com.example.audio.AudioUrlMapper
+import com.example.audio.QariOption
+import com.example.audio.YasinAudioManager
 import com.example.data.DoaItem
 import com.example.data.TahlilItem
 import com.example.data.UserPreferences
@@ -14,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -29,12 +34,15 @@ data class TasbihPhrase(
 class ReaderViewModel(application: Application) : AndroidViewModel(application) {
     private val contentRepo = YasinRepository()
     private val prefsRepo = UserPreferencesRepository(application.applicationContext)
+    private val audioManager = YasinAudioManager(application.applicationContext, viewModelScope)
 
     val preferences: StateFlow<UserPreferences> = prefsRepo.preferencesFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = UserPreferences()
     )
+
+    val audioState: StateFlow<AudioPlaybackState> = audioManager.playbackState
 
     val yasinAyahs: List<YasinAyah> = contentRepo.yasinAyahs
     val tahlilItems: List<TahlilItem> = contentRepo.tahlilItems
@@ -100,6 +108,15 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     private val _selectedPhraseIndex = MutableStateFlow(0)
     val selectedPhraseIndex: StateFlow<Int> = _selectedPhraseIndex.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            preferences.collectLatest { prefs ->
+                audioManager.updateQari(prefs.qariOption)
+                audioManager.setPlaybackSpeed(prefs.audioSpeed)
+            }
+        }
+    }
+
     fun selectTasbihPhrase(index: Int) {
         if (index in tasbihPhrases.indices) {
             _selectedPhraseIndex.value = index
@@ -128,6 +145,27 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setThemeMode(mode: ReadingThemeMode) {
         viewModelScope.launch { prefsRepo.setThemeMode(mode) }
+    }
+
+    fun setQariOption(qari: QariOption) {
+        viewModelScope.launch {
+            prefsRepo.setQariOption(qari)
+            audioManager.updateQari(qari)
+            val active = audioState.value.activeTrack
+            if (active != null && audioState.value.isPlaying) {
+                when {
+                    active.yasinAyahNumber != null -> playYasinFromAyah(active.yasinAyahNumber, qari)
+                    active.tahlilStepNumber != null -> playTahlilFromStep(active.tahlilStepNumber, qari)
+                }
+            }
+        }
+    }
+
+    fun setAudioSpeed(speed: Float) {
+        viewModelScope.launch {
+            prefsRepo.setAudioSpeed(speed)
+            audioManager.setPlaybackSpeed(speed)
+        }
     }
 
     fun toggleArabicOnlyFocus() {
@@ -178,5 +216,68 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setTasbihTarget(target: Int) {
         viewModelScope.launch { prefsRepo.setTasbihTarget(target) }
+    }
+
+    // Audio Actions
+    fun playYasinFromAyah(ayahNumber: Int = 1, qariOverride: QariOption? = null) {
+        val active = audioState.value.activeTrack
+        if (qariOverride == null && active?.yasinAyahNumber == ayahNumber) {
+            audioManager.togglePlayPause()
+            return
+        }
+        val qari = qariOverride ?: preferences.value.qariOption
+        val queue = AudioUrlMapper.buildYasinQueue(yasinAyahs, qari)
+        val index = (ayahNumber - 1).coerceIn(0, queue.lastIndex)
+        audioManager.playQueue(queue, index)
+    }
+
+    fun playTahlilFromStep(stepNumber: Int = 1, qariOverride: QariOption? = null) {
+        val active = audioState.value.activeTrack
+        if (qariOverride == null && active?.tahlilStepNumber == stepNumber) {
+            audioManager.togglePlayPause()
+            return
+        }
+        val qari = qariOverride ?: preferences.value.qariOption
+        val queue = AudioUrlMapper.buildTahlilQueue(tahlilItems, qari)
+        val index = tahlilItems.indexOfFirst { it.stepNumber == stepNumber }.coerceAtLeast(0)
+        audioManager.playQueue(queue, index)
+    }
+
+    fun playDoa(doa: DoaItem) {
+        val active = audioState.value.activeTrack
+        if (active?.doaId == doa.id) {
+            audioManager.togglePlayPause()
+            return
+        }
+        audioManager.playSingle(AudioUrlMapper.buildDoaTrack(doa))
+    }
+
+    fun toggleAudioPlayPause() {
+        audioManager.togglePlayPause()
+    }
+
+    fun skipNextAudio() {
+        audioManager.skipNext()
+    }
+
+    fun skipPreviousAudio() {
+        audioManager.skipPrevious()
+    }
+
+    fun stopAudio() {
+        audioManager.stop()
+    }
+
+    fun clearAudioError() {
+        audioManager.clearError()
+    }
+
+    fun downloadYasinOffline() {
+        audioManager.downloadYasinOffline(preferences.value.qariOption)
+    }
+
+    override fun onCleared() {
+        audioManager.release()
+        super.onCleared()
     }
 }

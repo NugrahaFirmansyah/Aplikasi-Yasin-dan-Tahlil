@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,10 +29,14 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -46,6 +51,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.ui.components.AudioMiniPlayerBar
 import com.example.ui.components.KeepScreenOnEffect
 import com.example.ui.components.ReadingSettingsSheet
 import com.example.ui.screens.DoaScreen
@@ -108,6 +114,7 @@ fun YasinTahlilApp(
     viewModel: ReaderViewModel = viewModel()
 ) {
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val audioState by viewModel.audioState.collectAsStateWithLifecycle()
     val inlineTahlilCounts by viewModel.inlineTahlilCounts.collectAsStateWithLifecycle()
     val yasinSearchQuery by viewModel.yasinSearchQuery.collectAsStateWithLifecycle()
     val selectedPhraseIndex by viewModel.selectedPhraseIndex.collectAsStateWithLifecycle()
@@ -116,9 +123,18 @@ fun YasinTahlilApp(
     var pendingYasinScroll by rememberSaveable { mutableStateOf<Int?>(null) }
     var pendingTahlilScroll by rememberSaveable { mutableStateOf<Int?>(null) }
 
+    val snackbarHostState = remember { SnackbarHostState() }
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AppRoutes.HOME
+
+    LaunchedEffect(audioState.errorMessage) {
+        val error = audioState.errorMessage
+        if (!error.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(error)
+            viewModel.clearAudioError()
+        }
+    }
 
     fun navigateToTab(route: String) {
         navController.navigate(route) {
@@ -131,7 +147,7 @@ fun YasinTahlilApp(
     }
 
     val isReadingRoute = currentRoute in listOf(AppRoutes.YASIN, AppRoutes.TAHLIL, AppRoutes.DOA)
-    KeepScreenOnEffect(enabled = preferences.keepScreenOn && isReadingRoute)
+    KeepScreenOnEffect(enabled = (preferences.keepScreenOn && isReadingRoute) || audioState.isPlaying)
 
     YasinTahlilTheme(themeMode = preferences.themeMode) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -140,39 +156,49 @@ fun YasinTahlilApp(
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
                     if (!useNavigationRail) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 3.dp
-                        ) {
-                            TopDestinations.forEach { dest ->
-                                val selected = currentRoute == dest.route
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateToTab(dest.route) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = dest.label
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = dest.label,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    modifier = Modifier.testTag("nav_tab_${dest.route}")
-                                )
+                        Column {
+                            AudioMiniPlayerBar(
+                                audioState = audioState,
+                                onTogglePlayPause = viewModel::toggleAudioPlayPause,
+                                onPrevious = viewModel::skipPreviousAudio,
+                                onNext = viewModel::skipNextAudio,
+                                onClose = viewModel::stopAudio
+                            )
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 3.dp
+                            ) {
+                                TopDestinations.forEach { dest ->
+                                    val selected = currentRoute == dest.route
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateToTab(dest.route) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = dest.label
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = dest.label,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        modifier = Modifier.testTag("nav_tab_${dest.route}")
+                                    )
+                                }
                             }
                         }
                     }
@@ -215,79 +241,103 @@ fun YasinTahlilApp(
                         }
                     }
 
-                    NavHost(
-                        navController = navController,
-                        startDestination = AppRoutes.HOME,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        composable(AppRoutes.HOME) {
-                            HomeScreen(
-                                preferences = preferences,
-                                yasinAyahs = viewModel.yasinAyahs,
-                                onOpenYasin = { startAyah ->
-                                    pendingYasinScroll = startAyah
-                                    navigateToTab(AppRoutes.YASIN)
-                                },
-                                onOpenTahlil = { startStep ->
-                                    pendingTahlilScroll = startStep
-                                    navigateToTab(AppRoutes.TAHLIL)
-                                },
-                                onOpenDoa = { navigateToTab(AppRoutes.DOA) },
-                                onOpenTasbih = { navigateToTab(AppRoutes.TASBIH) },
-                                onOpenSettings = { showSettingsSheet = true }
-                            )
+                    Column(modifier = Modifier.weight(1f)) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = AppRoutes.HOME,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            composable(AppRoutes.HOME) {
+                                HomeScreen(
+                                    preferences = preferences,
+                                    yasinAyahs = viewModel.yasinAyahs,
+                                    onOpenYasin = { startAyah ->
+                                        pendingYasinScroll = startAyah
+                                        navigateToTab(AppRoutes.YASIN)
+                                    },
+                                    onOpenTahlil = { startStep ->
+                                        pendingTahlilScroll = startStep
+                                        navigateToTab(AppRoutes.TAHLIL)
+                                    },
+                                    onOpenDoa = { navigateToTab(AppRoutes.DOA) },
+                                    onOpenTasbih = { navigateToTab(AppRoutes.TASBIH) },
+                                    onPlayYasinAudio = {
+                                        viewModel.playYasinFromAyah(preferences.lastReadYasinAyah)
+                                        pendingYasinScroll = preferences.lastReadYasinAyah
+                                        navigateToTab(AppRoutes.YASIN)
+                                    },
+                                    onOpenSettings = { showSettingsSheet = true }
+                                )
+                            }
+
+                            composable(AppRoutes.YASIN) {
+                                YasinScreen(
+                                    ayahs = viewModel.yasinAyahs,
+                                    bismillahArabic = viewModel.bismillahArabic,
+                                    bismillahLatin = viewModel.bismillahLatin,
+                                    bismillahTranslation = viewModel.bismillahTranslation,
+                                    preferences = preferences,
+                                    audioState = audioState,
+                                    searchQuery = yasinSearchQuery,
+                                    scrollToAyah = pendingYasinScroll,
+                                    onScrollHandled = { pendingYasinScroll = null },
+                                    onSearchQueryChange = viewModel::updateYasinSearch,
+                                    onMarkLastRead = viewModel::markLastReadYasin,
+                                    onToggleBookmark = viewModel::toggleBookmarkYasin,
+                                    onPlayYasinFromAyah = viewModel::playYasinFromAyah,
+                                    onDownloadYasinOffline = viewModel::downloadYasinOffline,
+                                    onOpenSettings = { showSettingsSheet = true },
+                                    onOpenDoaYasin = { navigateToTab(AppRoutes.DOA) },
+                                    onOpenTahlil = { navigateToTab(AppRoutes.TAHLIL) }
+                                )
+                            }
+
+                            composable(AppRoutes.TAHLIL) {
+                                TahlilScreen(
+                                    items = viewModel.tahlilItems,
+                                    preferences = preferences,
+                                    audioState = audioState,
+                                    inlineCounts = inlineTahlilCounts,
+                                    scrollToStep = pendingTahlilScroll,
+                                    onScrollHandled = { pendingTahlilScroll = null },
+                                    onMarkLastReadStep = viewModel::markLastReadTahlil,
+                                    onPlayTahlilFromStep = viewModel::playTahlilFromStep,
+                                    onIncrementInlineCount = viewModel::incrementInlineTahlilCount,
+                                    onResetInlineCount = viewModel::resetInlineTahlilCount,
+                                    onOpenSettings = { showSettingsSheet = true }
+                                )
+                            }
+
+                            composable(AppRoutes.DOA) {
+                                DoaScreen(
+                                    doaItems = viewModel.doaItems,
+                                    preferences = preferences,
+                                    audioState = audioState,
+                                    onPlayDoa = viewModel::playDoa,
+                                    onOpenSettings = { showSettingsSheet = true }
+                                )
+                            }
+
+                            composable(AppRoutes.TASBIH) {
+                                TasbihScreen(
+                                    preferences = preferences,
+                                    phrases = viewModel.tasbihPhrases,
+                                    selectedPhraseIndex = selectedPhraseIndex,
+                                    onSelectPhrase = viewModel::selectTasbihPhrase,
+                                    onSelectTarget = viewModel::setTasbihTarget,
+                                    onIncrement = viewModel::incrementTasbih,
+                                    onReset = viewModel::resetTasbih
+                                )
+                            }
                         }
 
-                        composable(AppRoutes.YASIN) {
-                            YasinScreen(
-                                ayahs = viewModel.yasinAyahs,
-                                bismillahArabic = viewModel.bismillahArabic,
-                                bismillahLatin = viewModel.bismillahLatin,
-                                bismillahTranslation = viewModel.bismillahTranslation,
-                                preferences = preferences,
-                                searchQuery = yasinSearchQuery,
-                                scrollToAyah = pendingYasinScroll,
-                                onScrollHandled = { pendingYasinScroll = null },
-                                onSearchQueryChange = viewModel::updateYasinSearch,
-                                onMarkLastRead = viewModel::markLastReadYasin,
-                                onToggleBookmark = viewModel::toggleBookmarkYasin,
-                                onOpenSettings = { showSettingsSheet = true },
-                                onOpenDoaYasin = { navigateToTab(AppRoutes.DOA) },
-                                onOpenTahlil = { navigateToTab(AppRoutes.TAHLIL) }
-                            )
-                        }
-
-                        composable(AppRoutes.TAHLIL) {
-                            TahlilScreen(
-                                items = viewModel.tahlilItems,
-                                preferences = preferences,
-                                inlineCounts = inlineTahlilCounts,
-                                scrollToStep = pendingTahlilScroll,
-                                onScrollHandled = { pendingTahlilScroll = null },
-                                onMarkLastReadStep = viewModel::markLastReadTahlil,
-                                onIncrementInlineCount = viewModel::incrementInlineTahlilCount,
-                                onResetInlineCount = viewModel::resetInlineTahlilCount,
-                                onOpenSettings = { showSettingsSheet = true }
-                            )
-                        }
-
-                        composable(AppRoutes.DOA) {
-                            DoaScreen(
-                                doaItems = viewModel.doaItems,
-                                preferences = preferences,
-                                onOpenSettings = { showSettingsSheet = true }
-                            )
-                        }
-
-                        composable(AppRoutes.TASBIH) {
-                            TasbihScreen(
-                                preferences = preferences,
-                                phrases = viewModel.tasbihPhrases,
-                                selectedPhraseIndex = selectedPhraseIndex,
-                                onSelectPhrase = viewModel::selectTasbihPhrase,
-                                onSelectTarget = viewModel::setTasbihTarget,
-                                onIncrement = viewModel::incrementTasbih,
-                                onReset = viewModel::resetTasbih
+                        if (useNavigationRail) {
+                            AudioMiniPlayerBar(
+                                audioState = audioState,
+                                onTogglePlayPause = viewModel::toggleAudioPlayPause,
+                                onPrevious = viewModel::skipPreviousAudio,
+                                onNext = viewModel::skipNextAudio,
+                                onClose = viewModel::stopAudio
                             )
                         }
                     }
@@ -303,6 +353,8 @@ fun YasinTahlilApp(
                     onShowTranslationChange = viewModel::setShowTranslation,
                     onKeepScreenOnChange = viewModel::setKeepScreenOn,
                     onThemeModeChange = viewModel::setThemeMode,
+                    onQariChange = viewModel::setQariOption,
+                    onAudioSpeedChange = viewModel::setAudioSpeed,
                     onToggleFocusMode = viewModel::toggleArabicOnlyFocus
                 )
             }

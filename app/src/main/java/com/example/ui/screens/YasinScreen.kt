@@ -24,8 +24,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
@@ -35,6 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -52,12 +59,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.audio.AudioPlaybackState
 import com.example.data.UserPreferences
 import com.example.data.YasinAyah
 import com.example.ui.components.ArabicTextBlock
@@ -73,12 +82,15 @@ fun YasinScreen(
     bismillahLatin: String,
     bismillahTranslation: String,
     preferences: UserPreferences,
+    audioState: AudioPlaybackState,
     searchQuery: String,
     scrollToAyah: Int?,
     onScrollHandled: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onMarkLastRead: (Int) -> Unit,
     onToggleBookmark: (Int) -> Unit,
+    onPlayYasinFromAyah: (Int) -> Unit,
+    onDownloadYasinOffline: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDoaYasin: () -> Unit,
     onOpenTahlil: () -> Unit,
@@ -102,13 +114,21 @@ fun YasinScreen(
         }
     }
 
+    val activePlayingAyah = audioState.activeTrack?.yasinAyahNumber
+
     LaunchedEffect(scrollToAyah) {
         if (scrollToAyah != null && scrollToAyah in 1..83) {
             showBookmarksOnly = false
             onSearchQueryChange("")
-            // Index 0 is BismillahCard, so ayah N is at index N
-            listState.animateScrollToItem(scrollToAyah)
+            // Index 0 is BismillahCard, Index 1 is AudioHeaderCard, so ayah N is at index N + 1
+            listState.animateScrollToItem(scrollToAyah + 1)
             onScrollHandled()
+        }
+    }
+
+    LaunchedEffect(activePlayingAyah) {
+        if (activePlayingAyah != null && searchQuery.isBlank() && !showBookmarksOnly) {
+            listState.animateScrollToItem(activePlayingAyah + 1)
         }
     }
 
@@ -241,6 +261,88 @@ fun YasinScreen(
                             showTranslation = preferences.showTranslation
                         )
                     }
+
+                    item(key = "yasin_audio_controls") {
+                        val isPlayingYasin = activePlayingAyah != null && audioState.isPlaying
+                        val targetAyah = activePlayingAyah ?: preferences.lastReadYasinAyah
+                        val isDownloading = audioState.downloadProgress != null
+                        val allCached = audioState.cachedYasinCount >= 83
+
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            tonalElevation = 1.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Button(
+                                        onClick = { onPlayYasinFromAyah(targetAyah) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("yasin_play_all_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPlayingYasin) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (isPlayingYasin) {
+                                                "Jeda (Ayat $activePlayingAyah)"
+                                            } else {
+                                                "Putar Murottal"
+                                            }
+                                        )
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = onDownloadYasinOffline,
+                                        enabled = !isDownloading && !allCached,
+                                        modifier = Modifier.testTag("yasin_download_offline_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (allCached) Icons.Filled.DownloadDone else Icons.Outlined.Download,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = when {
+                                                allCached -> "Siap Offline"
+                                                isDownloading -> "${((audioState.downloadProgress ?: 0f) * 100).toInt()}%"
+                                                else -> "Simpan Audio"
+                                            }
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Qari: ${preferences.qariOption.displayName} • ${audioState.cachedYasinCount}/83 ayat tersimpan",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                if (isDownloading) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    LinearProgressIndicator(
+                                        progress = { audioState.downloadProgress ?: 0f },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(50))
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (filteredAyahs.isEmpty()) {
@@ -285,13 +387,16 @@ fun YasinScreen(
                     items(filteredAyahs, key = { it.number }) { ayah ->
                         val isLastRead = ayah.number == preferences.lastReadYasinAyah
                         val isBookmarked = preferences.bookmarkedYasinAyahs.contains(ayah.number)
+                        val isPlayingThisAyah = activePlayingAyah == ayah.number && audioState.isPlaying
                         YasinAyahCard(
                             ayah = ayah,
                             arabicFontSizeSp = preferences.arabicFontSizeSp,
                             showLatin = preferences.showLatin,
                             showTranslation = preferences.showTranslation,
                             isLastRead = isLastRead,
+                            isPlaying = isPlayingThisAyah,
                             isBookmarked = isBookmarked,
+                            onPlayPause = { onPlayYasinFromAyah(ayah.number) },
                             onMarkLastRead = { onMarkLastRead(ayah.number) },
                             onToggleBookmark = { onToggleBookmark(ayah.number) },
                             onShare = {
@@ -375,19 +480,29 @@ private fun YasinAyahCard(
     showLatin: Boolean,
     showTranslation: Boolean,
     isLastRead: Boolean,
+    isPlaying: Boolean,
     isBookmarked: Boolean,
+    onPlayPause: () -> Unit,
     onMarkLastRead: () -> Unit,
     onToggleBookmark: () -> Unit,
     onShare: () -> Unit
 ) {
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
+        color = if (isPlaying) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
         border = BorderStroke(
-            width = if (isLastRead) 1.5.dp else 1.dp,
-            color = if (isLastRead) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            width = if (isPlaying || isLastRead) 1.5.dp else 1.dp,
+            color = when {
+                isPlaying -> MaterialTheme.colorScheme.secondary
+                isLastRead -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.outlineVariant
+            }
         ),
-        tonalElevation = if (isLastRead) 2.dp else 0.5.dp,
+        tonalElevation = if (isPlaying || isLastRead) 2.dp else 0.5.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("yasin_ayah_card_${ayah.number}")
@@ -401,9 +516,22 @@ private fun YasinAyahCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AyahNumberBadge(
                         number = ayah.number,
-                        isHighlighted = isLastRead
+                        isHighlighted = isLastRead || isPlaying
                     )
-                    if (isLastRead) {
+                    if (isPlaying) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "Diputar",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    } else if (isLastRead) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(50),
@@ -419,6 +547,16 @@ private fun YasinAyahCard(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onPlayPause,
+                        modifier = Modifier.testTag("play_ayah_${ayah.number}")
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.PauseCircle else Icons.Outlined.PlayCircle,
+                            contentDescription = if (isPlaying) "Jeda ayat ${ayah.number}" else "Putar ayat ${ayah.number}",
+                            tint = if (isPlaying) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(
                         onClick = onMarkLastRead,
                         modifier = Modifier.testTag("mark_last_read_${ayah.number}")

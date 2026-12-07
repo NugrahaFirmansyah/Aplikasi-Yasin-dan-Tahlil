@@ -21,9 +21,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
@@ -32,6 +36,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -57,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.AudioPlaybackState
 import com.example.data.TahlilItem
 import com.example.data.TahlilSectionType
 import com.example.data.UserPreferences
@@ -68,10 +74,12 @@ import com.example.ui.components.AyahNumberBadge
 fun TahlilScreen(
     items: List<TahlilItem>,
     preferences: UserPreferences,
+    audioState: AudioPlaybackState,
     inlineCounts: Map<String, Int>,
     scrollToStep: Int?,
     onScrollHandled: () -> Unit,
     onMarkLastReadStep: (Int) -> Unit,
+    onPlayTahlilFromStep: (Int) -> Unit,
     onIncrementInlineCount: (itemId: String, maxTarget: Int) -> Unit,
     onResetInlineCount: (itemId: String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -86,12 +94,21 @@ fun TahlilScreen(
         if (selectedCategory == null) items else items.filter { it.sectionType == selectedCategory }
     }
 
+    val activePlayingStep = audioState.activeTrack?.tahlilStepNumber
+
     LaunchedEffect(scrollToStep) {
         if (scrollToStep != null && scrollToStep in 1..items.size) {
             selectedCategory = null
             val targetIdx = items.indexOfFirst { it.stepNumber == scrollToStep }.coerceAtLeast(0)
             listState.animateScrollToItem(targetIdx)
             onScrollHandled()
+        }
+    }
+
+    LaunchedEffect(activePlayingStep) {
+        if (activePlayingStep != null && selectedCategory == null) {
+            val targetIdx = items.indexOfFirst { it.stepNumber == activePlayingStep }.coerceAtLeast(0)
+            listState.animateScrollToItem(targetIdx)
         }
     }
 
@@ -111,6 +128,25 @@ fun TahlilScreen(
                 }
             },
             actions = {
+                val isPlayingTahlil = activePlayingStep != null && audioState.isPlaying
+                FilledTonalButton(
+                    onClick = { onPlayTahlilFromStep(activePlayingStep ?: preferences.lastReadTahlilStep) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .testTag("tahlil_play_all_button")
+                ) {
+                    Icon(
+                        imageVector = if (isPlayingTahlil) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (isPlayingTahlil) "Jeda" else "Putar",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
                 IconButton(
                     onClick = onOpenSettings,
                     modifier = Modifier.testTag("tahlil_settings_button")
@@ -187,13 +223,16 @@ fun TahlilScreen(
                 items(filteredItems, key = { it.id }) { item ->
                     val currentCount = inlineCounts[item.id] ?: 0
                     val isLastRead = item.stepNumber == preferences.lastReadTahlilStep
+                    val isPlayingThis = activePlayingStep == item.stepNumber && audioState.isPlaying
                     TahlilItemCard(
                         item = item,
                         arabicFontSizeSp = preferences.arabicFontSizeSp,
                         showLatin = preferences.showLatin,
                         showTranslation = preferences.showTranslation,
                         isLastRead = isLastRead,
+                        isPlaying = isPlayingThis,
                         currentCount = currentCount,
+                        onPlayPause = { onPlayTahlilFromStep(item.stepNumber) },
                         onMarkLastRead = { onMarkLastReadStep(item.stepNumber) },
                         onIncrementCount = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -227,7 +266,9 @@ private fun TahlilItemCard(
     showLatin: Boolean,
     showTranslation: Boolean,
     isLastRead: Boolean,
+    isPlaying: Boolean,
     currentCount: Int,
+    onPlayPause: () -> Unit,
     onMarkLastRead: () -> Unit,
     onIncrementCount: () -> Unit,
     onResetCount: () -> Unit,
@@ -237,12 +278,20 @@ private fun TahlilItemCard(
 
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
+        color = if (isPlaying) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
         border = BorderStroke(
-            width = if (isLastRead) 1.5.dp else 1.dp,
-            color = if (isLastRead) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            width = if (isPlaying || isLastRead) 1.5.dp else 1.dp,
+            color = when {
+                isPlaying -> MaterialTheme.colorScheme.secondary
+                isLastRead -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.outlineVariant
+            }
         ),
-        tonalElevation = if (isLastRead) 2.dp else 0.5.dp,
+        tonalElevation = if (isPlaying || isLastRead) 2.dp else 0.5.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("tahlil_card_${item.stepNumber}")
@@ -259,7 +308,7 @@ private fun TahlilItemCard(
                 ) {
                     AyahNumberBadge(
                         number = item.stepNumber,
-                        isHighlighted = isLastRead || isCompleted
+                        isHighlighted = isLastRead || isCompleted || isPlaying
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
@@ -290,6 +339,16 @@ private fun TahlilItemCard(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = onPlayPause,
+                        modifier = Modifier.testTag("tahlil_play_${item.stepNumber}")
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.PauseCircle else Icons.Outlined.PlayCircle,
+                            contentDescription = if (isPlaying) "Jeda bacaan" else "Putar bacaan",
+                            tint = if (isPlaying) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                        )
                     }
                     IconButton(
                         onClick = onMarkLastRead,

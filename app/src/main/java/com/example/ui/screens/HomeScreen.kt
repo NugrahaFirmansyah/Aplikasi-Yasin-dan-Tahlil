@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FormatListNumbered
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VolunteerActivism
@@ -66,6 +67,7 @@ fun HomeScreen(
     onOpenTahlil: (startStep: Int?) -> Unit,
     onOpenDoa: () -> Unit,
     onOpenTasbih: () -> Unit,
+    onPlayYasinAudio: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -188,7 +190,7 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Lengkap dengan teks Arab jelas, transliterasi Latin, dan terjemahan Indonesia.",
+                                    text = "Lengkap dengan teks Arab jelas, transliterasi Latin, terjemahan Indonesia, dan audio murottal.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFE3ECE6)
                                 )
@@ -215,16 +217,22 @@ fun HomeScreen(
                                         )
                                     }
                                     OutlinedButton(
-                                        onClick = { onOpenTahlil(null) },
+                                        onClick = onPlayYasinAudio,
                                         border = BorderStroke(1.dp, Color(0xAAFFFFFF)),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = Color.White
                                         ),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                        modifier = Modifier.testTag("hero_read_tahlil_button")
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                        modifier = Modifier.testTag("hero_play_yasin_audio_button")
                                     ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Headphones,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Baca Tahlil",
+                                            text = "Dengar Audio",
                                             style = MaterialTheme.typography.labelLarge
                                         )
                                     }

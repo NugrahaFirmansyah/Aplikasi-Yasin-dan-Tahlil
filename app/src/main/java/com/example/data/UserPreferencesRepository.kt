@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.audio.QariOption
 import com.example.ui.theme.ReadingThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -27,7 +28,9 @@ data class UserPreferences(
     val bookmarkedYasinAyahs: Set<Int> = emptySet(),
     val tasbihCount: Int = 0,
     val tasbihTarget: Int = 33,
-    val tasbihTotalLifetime: Int = 0
+    val tasbihTotalLifetime: Int = 0,
+    val qariOption: QariOption = QariOption.ALAFASY,
+    val audioSpeed: Float = 1.0f
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -44,11 +47,15 @@ class UserPreferencesRepository(private val context: Context) {
         val TASBIH_COUNT = intPreferencesKey("tasbih_count")
         val TASBIH_TARGET = intPreferencesKey("tasbih_target")
         val TASBIH_TOTAL = intPreferencesKey("tasbih_total")
+        val QARI_OPTION = stringPreferencesKey("qari_option")
+        val AUDIO_SPEED = floatPreferencesKey("audio_speed")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         val themeName = prefs[Keys.THEME_MODE] ?: ReadingThemeMode.SYSTEM.name
         val themeMode = ReadingThemeMode.entries.find { it.name == themeName } ?: ReadingThemeMode.SYSTEM
+        val qariName = prefs[Keys.QARI_OPTION] ?: QariOption.ALAFASY.name
+        val qariOption = QariOption.entries.find { it.name == qariName } ?: QariOption.ALAFASY
         val bookmarks = prefs[Keys.BOOKMARKED_YASIN]?.mapNotNull { it.toIntOrNull() }?.toSet() ?: emptySet()
 
         UserPreferences(
@@ -62,7 +69,9 @@ class UserPreferencesRepository(private val context: Context) {
             bookmarkedYasinAyahs = bookmarks,
             tasbihCount = prefs[Keys.TASBIH_COUNT] ?: 0,
             tasbihTarget = prefs[Keys.TASBIH_TARGET] ?: 33,
-            tasbihTotalLifetime = prefs[Keys.TASBIH_TOTAL] ?: 0
+            tasbihTotalLifetime = prefs[Keys.TASBIH_TOTAL] ?: 0,
+            qariOption = qariOption,
+            audioSpeed = (prefs[Keys.AUDIO_SPEED] ?: 1.0f).coerceIn(0.75f, 1.5f)
         )
     }
 
@@ -126,5 +135,13 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.TASBIH_TARGET] = target
             prefs[Keys.TASBIH_COUNT] = 0
         }
+    }
+
+    suspend fun setQariOption(qari: QariOption) {
+        context.dataStore.edit { it[Keys.QARI_OPTION] = qari.name }
+    }
+
+    suspend fun setAudioSpeed(speed: Float) {
+        context.dataStore.edit { it[Keys.AUDIO_SPEED] = speed.coerceIn(0.75f, 1.5f) }
     }
 }
